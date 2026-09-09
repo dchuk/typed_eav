@@ -29,3 +29,9 @@ Gemfile.lock
 /docs/.bundle/
 /docs/vendor/
 !/docs/Gemfile.lock
+
+# Reproducible comparison dependencies; generated runs stay local.
+!/bench/comparison/Gemfile.lock
+/bench/comparison/results/
+/bench/comparison/vendor/
+/bench/comparison/.bundle/

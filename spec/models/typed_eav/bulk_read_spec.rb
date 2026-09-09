@@ -7,9 +7,9 @@ require "spec_helper"
 # `Entity.typed_eav_hash_for(records)` is the class-method bulk variant of
 # `InstanceMethods#typed_eav_hash`. It returns
 #   { record_id => { field_name => value } }
-# for an Enumerable of host records, issuing exactly three SQL queries — one
-# batched definition query plus the two value preloads — N+1-free
-# regardless of record count or field count.
+# for an Enumerable of host records, issuing exactly two SQL queries in the
+# normal database path — one batched definition query plus one value preload —
+# N+1-free regardless of record count or field count.
 #
 # Logic invariants (mirrored from the per-record instance method):
 #   * Orphan-safe: values whose field row has been deleted (`tv.field` nil)
@@ -356,7 +356,7 @@ RSpec.describe "Entity.typed_eav_hash_for", type: :model do
       end
     end
 
-    it "issues exactly three SQL queries regardless of record or tuple count" do
+    it "issues exactly two SQL queries regardless of record or tuple count" do
       records = t1_records + t2_records
 
       queries = count_sql_queries do
@@ -365,8 +365,8 @@ RSpec.describe "Entity.typed_eav_hash_for", type: :model do
         result.each_value(&:keys)
       end
 
-      expect(queries.size).to eq(3),
-                              "expected 3 queries, got #{queries.size}:\n" \
+      expect(queries.size).to eq(2),
+                              "expected 2 queries, got #{queries.size}:\n" \
                               "#{queries.join("\n")}"
     end
   end

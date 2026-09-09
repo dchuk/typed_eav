@@ -8,6 +8,14 @@ title: "Storage and performance"
 
 ## Why Typed Columns?
 
+The [PostgreSQL comparison harness](https://github.com/dchuk/typed_eav/blob/main/bench/comparison/README.md)
+measures application reads, queries, and committed writes across TypedEAV,
+app-managed JSONB, and conventional text EAV. It records the workload, indexes,
+environment, raw samples, and storage sizes alongside a Markdown report.
+Use its smoke profile to check setup and correctness; use repeated standard
+runs on an otherwise idle machine for publishable comparisons. Results apply
+to the measured configuration, not every application or PostgreSQL version.
+
 JSONB is a useful fit when an application owns stable paths and wants expression B-tree indexes or GIN containment indexes. A single JSONB document is not inherently faster or slower than TypedEAV; the right choice depends on access patterns, selectivity, update shape, and operational constraints. For example, an application-owned expression index may support a stable path:
 
 ```sql

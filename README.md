@@ -160,6 +160,7 @@ Start at the [documentation home](docs/index.md), or browse the
 - [Architecture](docs/guides/architecture.md) and [design decisions](docs/adr/)
 - [Development and test isolation](docs/guides/development.md)
 - [Benchmark guide](bench/README.md)
+- [Repeatable PostgreSQL comparison](bench/comparison/README.md) — TypedEAV, app-managed JSONB, and text EAV.
 - [Upgrading](docs/guides/upgrading.md) and [Changelog](CHANGELOG.md)
 - [Release process](RELEASING.md)
 

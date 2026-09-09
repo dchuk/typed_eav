@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A standalone PostgreSQL comparison harness for TypedEAV, app-managed JSONB,
+  and conventional text EAV, with deterministic fixtures and raw JSON and
+  Markdown reports for local optimization and reproducible comparisons.
+  Includes a separate CPU, allocation, and SQL profiler for reads and semantic
+  writes, with checked experiments using existing public APIs.
+
+### Changed
+
+- Resolve only the requested field's definitions for successful scalar queries,
+  while retaining complete available-field diagnostics for unknown names.
+- Restrict whole-record assignment definition loading to requested names outside
+  bulk writes, retaining the shared definition map inside bulk writes.
+- Reduce temporary collections during bulk reads while retaining normal value
+  hydration, custom decoding, and preloaded-value behavior.
+- Reuse resolved field definitions during database bulk reads, avoiding a
+  duplicate field query while retaining shadowed and stale-value handling.
+  Selected-field bulk reads also restrict definition loading to requested names.
+- Limit single-value writes to the requested definition and reuse resolved
+  fields for unloaded value associations, preserving caller-loaded targets.
+- Avoid repeated field-association reads during value decoding and bulk
+  projection without caching values or bypassing custom field codecs.
+
 ### Fixed
 
 - Keep documentation pages within the mobile viewport when they contain wide

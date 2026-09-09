@@ -11,9 +11,10 @@ title: "Bulk operations"
 `typed_eav_hash_for(records)` (the plural read) routes through `TypedEAV::BulkRead`. Given a record collection and an effective `(scope, parent_scope)`, it:
 
 1. Resolves visible definitions and groups the requested field IDs.
-2. Loads definitions, values, and field associations through one batched
-   definition query, one values query, and one field-association preload
-   (three SQL queries total; no host-table query).
+2. Loads definitions and values through two batched queries, reusing resolved
+   definitions for the values’ field associations. Shadowed or retained
+   out-of-partition values can require one additional field lookup
+   (at most three SQL queries; no host-table query).
 3. Returns a `{record_id => {field_name => value}}` map while skipping orphaned
    values and preserving logical missingness.
 
@@ -21,7 +22,7 @@ Definitions, filters, reads, registry entries, and writes all use the host's
 Rails `polymorphic_name`, so an STI leaf class reads and queries the same rows
 written under its base-class polymorphic type.
 
-The final production characterization reduced the 1,002 SQL statements observed
+An earlier production characterization reduced the 1,002 SQL statements observed
 across 1,000 scopes to three for the same BulkRead shape. This is a statement-
 count result, not a representative throughput claim; applications should still
 measure their own scope cardinality, selected fields, hydration, and contention.
@@ -37,6 +38,8 @@ Contact.typed_eav_hash_for(contacts, fields: [:name, :score])
 
 Omitting `fields:` (or passing `nil`) retains the all-fields behavior. A single
 String/Symbol or an enumerable of names is accepted; duplicates are removed.
+A selection restricts both the definition lookup and value loading; field
+objects for unrelated names are not instantiated.
 Unknown names and names unavailable in an individual record's partition are
 omitted, as are missing value rows. An explicitly stored NULL remains `nil`.
 `fields: []` returns an empty inner hash for each record without definition or
@@ -145,6 +148,12 @@ must be a positive Integer with `transaction: :chunks`; it is ignored with
 `:all`. An enclosing application transaction can still roll back work described
 as committed chunks. Host saves also run validations/callbacks for other pending
 host changes, so use records whose pending state you intend to save.
+
+The writer respects already-loaded value associations. Preloading an entire
+batch can reduce queries, but those objects are snapshots: later records may
+not see database changes made by earlier callbacks. Leave value associations
+unloaded when those inter-record changes must be observed, including accurate
+version before-images. The writer does not automatically preload the batch.
 
 ### Version grouping
 

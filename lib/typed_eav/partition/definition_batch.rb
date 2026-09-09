@@ -8,14 +8,15 @@ module TypedEAV
     # independently for every requested tuple.
     class DefinitionBatch
       class << self
-        def resolve(entity_type:, tuples:)
-          new(entity_type: entity_type, tuples: tuples).resolve
+        def resolve(entity_type:, tuples:, names: nil)
+          new(entity_type: entity_type, tuples: tuples, names: names).resolve
         end
       end
 
-      def initialize(entity_type:, tuples:)
+      def initialize(entity_type:, tuples:, names: nil)
         @entity_type = entity_type
         @tuples = tuples.uniq
+        @names      = names
       end
 
       def resolve
@@ -34,11 +35,11 @@ module TypedEAV
 
       private
 
-      attr_reader :entity_type, :tuples
+      attr_reader :entity_type, :tuples, :names
 
       def load_definitions
         requested = tuples.map { |scope, parent_scope| { "scope" => scope, "parent_scope" => parent_scope } }
-        TypedEAV::Field::Base.where(entity_type: entity_type).where(<<~SQL.squish, requested.to_json).to_a
+        relation = TypedEAV::Field::Base.where(entity_type: entity_type).where(<<~SQL.squish, requested.to_json)
           typed_eav_fields.scope IS NULL AND typed_eav_fields.parent_scope IS NULL
           OR EXISTS (
             SELECT 1
@@ -53,6 +54,8 @@ module TypedEAV
             )
           )
         SQL
+        relation = relation.where(name: names) if names
+        relation.to_a
       end
 
       def candidate_tuples(tuple)

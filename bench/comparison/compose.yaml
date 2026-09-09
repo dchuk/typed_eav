@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_USER: benchmark
+      POSTGRES_PASSWORD: benchmark
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - comparison_pgdata:/var/lib/postgresql/data
+
+  benchmark:
+    build:
+      context: ../..
+      dockerfile: bench/comparison/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TYPED_EAV_BENCH_DATABASE_URL: postgresql://benchmark:benchmark@postgres:5432/postgres
+    volumes:
+      - ./results:/workspace/bench/comparison/results
+    command:
+      - --profile
+      - ${PROFILE:-smoke}
+      - --output
+      - ${OUTPUT:-/workspace/bench/comparison/results/latest}
+
+volumes:
+  comparison_pgdata:

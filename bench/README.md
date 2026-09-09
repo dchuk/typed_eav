@@ -1,4 +1,11 @@
-# Database baseline
+# Benchmarks
+
+For a repeatable application-level comparison of TypedEAV, app-managed JSONB,
+and conventional text EAV, start with the [comparison harness](comparison/README.md).
+It has isolated PostgreSQL setup, deterministic fixtures, and JSON/Markdown reports.
+The historical optimization experiments below are separate from that comparison.
+
+## Database baseline
 
 The remote runner records anonymous `docker system df` totals before and after execution. It may leave only public `postgres:17`/`ruby:3.4-bookworm` base images and BuildKit cache layers; it never prunes them or any unrelated resource. The run-labeled runner image, network, volume, containers, transfer archive, staging directory, and result copy are audited and removed.
 

@@ -91,9 +91,10 @@ module TypedEAV
     # `value_record[self.class.value_column]`, which equals
     # `self[value_column]`.
     def value
-      return nil unless field
+      resolved_field = field
+      return nil unless resolved_field
 
-      field.read_value(self)
+      resolved_field.read_value(self)
     end
 
     def value=(val)

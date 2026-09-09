@@ -174,8 +174,9 @@ RSpec.describe TypedEAV::BulkRead do
         described_class.new(host_class: Contact, records: records).to_hash.each_value(&:keys)
       end
 
-      # 1 value preload + 1 field preload + 1 batched definitions query.
-      expect(queries.size).to eq(3)
+      # 1 value preload + 1 batched definitions query. Visible definitions
+      # are reused during Value hydration, so no second field preload runs.
+      expect(queries.size).to eq(2)
     end
   end
 end

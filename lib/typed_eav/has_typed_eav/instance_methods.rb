@@ -77,10 +77,11 @@ module TypedEAV
       # Pick the one that fits: forms -> typed_values_attributes=, scripting
       # -> typed_eav_attributes=. They can't both run in the same save.
       def typed_eav_attributes=(attributes)
-        fields_by_name     = typed_eav_defs_by_name
+        attributes = normalize_typed_eav_attributes(attributes).map { |attrs| attrs.to_h.with_indifferent_access }
+        fields_by_name = typed_eav_assignment_defs_by_name(attributes)
         values_by_field_id = typed_values.index_by(&:field_id)
 
-        nested = normalize_typed_eav_attributes(attributes).filter_map do |attrs|
+        nested = attributes.filter_map do |attrs|
           build_or_update_typed_value(attrs, fields_by_name, values_by_field_id)
         end
 
@@ -108,11 +109,12 @@ module TypedEAV
 
       # Set a specific field's value by name
       def set_typed_eav_value(name, value)
-        field = typed_eav_defs_by_name[name.to_s]
+        field = typed_eav_field_by_name(name)
         return unless field
 
         existing = typed_values.detect { |v| v.field_id == field.id }
         if existing
+          reuse_resolved_field(existing, field)
           existing.value = value
         else
           typed_values.build(field: field, value: value)
@@ -201,20 +203,44 @@ module TypedEAV
         Array(attributes)
       end
 
+      # Whole-record assignment only needs definitions named by the input.
+      # Keep the bulk-write memo path on the full partition map so records in
+      # the same tuple still share one definition read. A custom
+      # `typed_eav_definitions` implementation may return an Array, so retain
+      # the unscoped in-memory filter fallback for that extension point.
+      def typed_eav_assignment_defs_by_name(attributes)
+        return typed_eav_defs_by_name if Thread.current[:typed_eav_bulk_defs_memo]
+
+        names = attributes.filter_map { |attrs| attrs[:name] }.uniq
+        return {} if names.empty?
+
+        definitions = typed_eav_definitions
+        definitions = if definitions.respond_to?(:where)
+                        definitions.where(name: names)
+                      else
+                        definitions.select { |definition| names.include?(definition.name) }
+                      end
+        TypedEAV::Partition.definitions_by_name(definitions)
+      end
+
       # Translate a single name-keyed attribute hash into the corresponding
       # nested-attributes entry (id-keyed), or builds a new value row in-place.
       # Returns nil when the field is unknown, the field type is excluded by
       # the host's `types:` restriction, or when the new-row path already
       # added to the association (no nested-attributes entry needed).
       def build_or_update_typed_value(attrs, fields_by_name, values_by_field_id)
-        attrs = attrs.to_h.with_indifferent_access
+        attrs = attrs.to_h.with_indifferent_access unless attrs.is_a?(ActiveSupport::HashWithIndifferentAccess)
         field = fields_by_name[attrs[:name]]
         return nil unless field
         return nil if typed_eav_type_disallowed?(field)
 
         existing = values_by_field_id[field.id]
         return { id: existing&.id, _destroy: true } if destroy_flag?(attrs)
-        return { id: existing.id, value: attrs[:value] } if existing
+
+        if existing
+          reuse_resolved_field(existing, field)
+          return { id: existing.id, value: attrs[:value] }
+        end
 
         typed_values.build(field: field, value: attrs[:value])
         nil
@@ -246,6 +272,20 @@ module TypedEAV
         end
       end
 
+      # Reuse the definition already hydrated by `typed_eav_defs_by_name`
+      # when a nested write updates an existing Value. A Value's `value=`
+      # dispatches through `field`, so leaving this belongs_to unloaded would
+      # issue one field query per existing row. Only fill an unloaded
+      # association whose foreign key agrees with the resolved definition;
+      # loaded targets may be intentionally dirty and must remain untouched.
+      def reuse_resolved_field(value, field)
+        association = value.association(:field)
+        return if association.loaded?
+        return unless value.field_id == field.id
+
+        association.target = field
+      end
+
       # Field definitions indexed by name with deterministic collision
       # handling: when both a global (scope=NULL) and a scoped field share
       # a name, the most-specific (scoped) definition wins. Delegates to
@@ -275,6 +315,18 @@ module TypedEAV
         else
           TypedEAV::Partition.definitions_by_name(typed_eav_definitions)
         end
+      end
+
+      # Single-name writes do not need to hydrate every visible definition.
+      # Keep the bulk memo path intact so bulk writes still share one full map
+      # per partition; outside that envelope, constrain the same partition
+      # relation before applying the canonical collision precedence.
+      def typed_eav_field_by_name(name)
+        field_name = name.to_s
+        return typed_eav_defs_by_name[field_name] if Thread.current[:typed_eav_bulk_defs_memo]
+
+        definitions = typed_eav_definitions.where(name: field_name)
+        TypedEAV::Partition.definitions_by_name(definitions)[field_name]
       end
     end
   end

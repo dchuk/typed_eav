@@ -137,12 +137,13 @@ module TypedEAV
         scope: @scope,
         parent_scope: @parent_scope,
       )
-      field = TypedEAV::Partition.definitions_by_name(fields)[@name]
+      field = TypedEAV::Partition.definitions_by_name(fields.where(name: @name))[@name]
       return field if field
 
+      available_fields = TypedEAV::Partition.definitions_by_name(fields)
       raise ArgumentError,
             "Unknown typed field '#{@name}' for #{@model.name}. " \
-            "Available fields: #{TypedEAV::Partition.definitions_by_name(fields).keys.join(", ")}"
+            "Available fields: #{available_fields.keys.join(", ")}"
     end
 
     def scalar_column_for(field)

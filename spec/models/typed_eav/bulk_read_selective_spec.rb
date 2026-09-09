@@ -137,12 +137,12 @@ RSpec.describe "Entity.typed_eav_hash_for fields:", type: :model do
       )
     end
 
-    it "keeps the definition, value, and field preloads bounded across tuples" do
+    it "keeps the definition and value queries bounded across tuples" do
       queries = count_sql_queries do
         Contact.typed_eav_hash_for([t1_record, t2_record], fields: [:label])
       end
 
-      expect(queries.size).to eq(3)
+      expect(queries.size).to eq(2)
     end
   end
 
