@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Avoid redundant `DISTINCT` inside combined typed filters and missing-value
+  complements, retaining existing single-filter plans and the public distinct-ID
+  query helper.
 - Resolve only the requested field's definitions for successful scalar queries,
   while retaining complete available-field diagnostics for unknown names.
 - Restrict whole-record assignment definition loading to requested names outside

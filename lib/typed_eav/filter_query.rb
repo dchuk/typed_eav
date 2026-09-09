@@ -127,10 +127,10 @@ module TypedEAV
           # Reading A: "no non-NULL value." Set-complement against the
           # scope-winning field's `:is_not_null` subquery — includes both
           # NULL-column rows and entities with no row at all. ADR-0006.
-          non_missing_ids = TypedEAV::QueryBuilder.entity_ids(field, :is_not_null, nil)
+          non_missing_ids = membership_entity_ids(field, :is_not_null, nil)
           query.where.not(id: non_missing_ids)
         else
-          matching_ids = TypedEAV::QueryBuilder.entity_ids(field, spec[:operator], spec[:value])
+          matching_ids = membership_entity_ids(field, spec[:operator], spec[:value], distinct: filters.one?)
           query.where(id: matching_ids)
         end
       end
@@ -150,7 +150,7 @@ module TypedEAV
           non_missing_ids = union_entity_ids(fields, :is_not_null, nil)
           query.where.not(id: non_missing_ids)
         else
-          union_ids = union_entity_ids(fields, spec[:operator], spec[:value])
+          union_ids = union_entity_ids(fields, spec[:operator], spec[:value], distinct: filters.one?)
           query.where(id: union_ids)
         end
       end
@@ -169,12 +169,23 @@ module TypedEAV
     # while preserving AND between filters via the chained `.where`. Keep the
     # union as a composable entity-id subquery so matching IDs never need to
     # be materialized in Ruby.
-    def union_entity_ids(fields, operator, value)
-      fields
-        .map { |field| TypedEAV::QueryBuilder.filter(field, operator, value) }
-        .reduce { |union, relation| union.or(relation) }
-        .distinct
-        .select(:entity_id)
+    def union_entity_ids(fields, operator, value, distinct: false)
+      ids = fields
+            .map { |field| TypedEAV::QueryBuilder.filter(field, operator, value) }
+            .reduce { |union, relation| union.or(relation) }
+            .select(:entity_id)
+      distinct ? ids.distinct : ids
+    end
+
+    # Membership predicates (`IN` / `NOT IN`) do not need unique subquery
+    # rows: duplicate entity IDs have the same truth value as one matching ID.
+    # Combined filters and complements benefit from leaving duplicate handling
+    # to PostgreSQL. Retain DISTINCT for a single positive membership predicate:
+    # measurements found better ordering plans for that existing query shape.
+    # QueryBuilder.entity_ids retains its public distinct-ID contract.
+    def membership_entity_ids(field, operator, value, distinct: false)
+      ids = TypedEAV::QueryBuilder.filter(field, operator, value).select(:entity_id)
+      distinct ? ids.distinct : ids
     end
 
     def parse_filter(filter)

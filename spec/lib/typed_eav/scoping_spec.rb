@@ -325,7 +325,7 @@ RSpec.describe "TypedEAV scope enforcement", :scoping do
 
     def capture_query_field
       captured = nil
-      allow(TypedEAV::QueryBuilder).to receive(:entity_ids) do |field, _op, _value|
+      allow(TypedEAV::QueryBuilder).to receive(:filter) do |field, _op, _value|
         captured = field
         TypedEAV::Value.none.select(:entity_id)
       end
