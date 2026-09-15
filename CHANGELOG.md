@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A tested custom Measurement field recipe for unit-normalized writes, reads,
+  defaults, and range queries using the existing field extension hooks.
 - A standalone PostgreSQL comparison harness for TypedEAV, app-managed JSONB,
   and conventional text EAV, with deterministic fixtures and raw JSON and
   Markdown reports for local optimization and reproducible comparisons.
@@ -36,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve exclusive upper bounds in `:between` queries, including beginless
+  ranges and Currency amount comparisons. Two-element arrays remain inclusive.
 - Keep documentation pages within the mobile viewport when they contain wide
   code examples or tables; overflow scrolls inside those elements.
 

@@ -18,6 +18,31 @@ RSpec.describe TypedEAV::Field::TypedStorage do
     expect { integer_field.cast_query_operand(:between, [1, 2, 3]) }.to raise_error(ArgumentError, /between/)
   end
 
+  %i[integer_field decimal_field currency_field].each do |factory|
+    context "with #{factory}" do
+      let(:field) { build(factory) }
+
+      it "preserves exclusive bounds while casting endpoints" do
+        expect(field.cast_query_operand(:between, "1"..."4")).to eq(1...4)
+        expect(field.cast_query_operand(:between, ..."4")).to eq(...4)
+      end
+
+      it "accepts inclusive arrays and open-ended ranges" do
+        expect(field.cast_query_operand(:between, %w[1 4])).to eq(1..4)
+        expect(field.cast_query_operand(:between, .."4")).to eq(..4)
+        expect(field.cast_query_operand(:between, "1"..)).to eq(1..)
+      end
+
+      it "rejects invalid endpoints and malformed bounds" do
+        expect { field.cast_query_operand(:between, %w[bad 4]) }.to raise_error(ArgumentError, /Invalid/)
+        expect { field.cast_query_operand(:between, %w[1 bad]) }.to raise_error(ArgumentError, /Invalid/)
+        expect { field.cast_query_operand(:between, [1]) }.to raise_error(ArgumentError, /between/)
+        expect { field.cast_query_operand(:between, [1, 2, 3]) }.to raise_error(ArgumentError, /between/)
+        expect { field.cast_query_operand(:between, 4) }.to raise_error(ArgumentError, /between/)
+      end
+    end
+  end
+
   it "normalizes array operands through the field caster" do
     field = build(:integer_array_field, name: "query_integer_array")
 

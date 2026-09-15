@@ -156,7 +156,7 @@ or combine currencies. No values or host records are loaded to compute the resul
 | `:gteq` | numeric, date, datetime | Greater than or equal |
 | `:lt` | numeric, date, datetime | Less than |
 | `:lteq` | numeric, date, datetime | Less than or equal |
-| `:between` | numeric, date, datetime | Between (pass Range or Array) |
+| `:between` | numeric, date, datetime | Between (pass Range or two-element Array) |
 | `:contains` | text, long_text | ILIKE %value% |
 | `:not_contains` | text, long_text | NOT ILIKE %value% |
 | `:starts_with` | text, long_text | ILIKE value% |
@@ -165,6 +165,29 @@ or combine currencies. No values or host records are loaded to compute the resul
 | `:all_eq` | json arrays | Array contains all elements |
 | `:is_null` | all | Value is NULL |
 | `:is_not_null` | all | Value is not NULL |
+
+### Range boundaries
+
+`:between` preserves Ruby range boundaries after casting each endpoint:
+
+```ruby
+Contact.with_field("age", :between, 5..10)   # 5 <= age <= 10
+Contact.with_field("age", :between, 5...10)  # 5 <= age < 10
+Contact.with_field("age", :between, ...10)  # age < 10
+Contact.with_field("age", :between, 5..)    # age >= 5
+Contact.with_field("age", :between, [5, 10]) # inclusive, like 5..10
+```
+
+These calls return an Active Record relation of matching entities within the
+current scope. The same boundary rules apply to decimals, dates, datetimes, and
+Currency amount comparisons. Invalid endpoints or inputs other than a Range or
+two-element Array raise `ArgumentError`. Endpoints use the field's existing
+casting rules; for example, integer strings are converted to integers.
+
+Currency comparisons target the amount only. Combine an amount filter with
+`:currency_eq` when the result must use a particular currency; no exchange-rate
+conversion is performed. For a custom value object whose endpoints normalize to
+a common unit, see [Measurement fields](measurement-fields.md).
 
 ## How Type Inference Works
 

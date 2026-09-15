@@ -131,16 +131,7 @@ module TypedEAV
       def cast_query_operand(operator, raw)
         return cast_currency_query(raw) if operator.to_sym == :currency_eq
 
-        bounds = if operator.to_sym == :between
-                   if raw.is_a?(Range)
-                     [raw.begin, raw.end]
-                   elsif raw.is_a?(Array) && raw.length == 2
-                     raw
-                   else
-                     raise ArgumentError, ":between expects a Range or two-element Array"
-                   end
-                 end
-        return bounds.map { |bound| cast_amount_query(bound) }.then { |pair| pair.first..pair.last } if bounds
+        return cast_query_range(raw) { |bound| cast_amount_query(bound) } if operator.to_sym == :between
 
         cast_amount_query(raw)
       end

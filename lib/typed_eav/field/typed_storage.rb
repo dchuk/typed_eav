@@ -167,15 +167,7 @@ module TypedEAV
       def cast_query_operand(operator, raw)
         case operator.to_sym
         when :between
-          bounds = if raw.is_a?(Range)
-                     [raw.begin, raw.end]
-                   elsif raw.is_a?(Array) && raw.length == 2
-                     raw
-                   end
-          raise ArgumentError, ":between expects a Range or two-element Array" unless bounds
-
-          casted = bounds.map { |bound| cast_query_value(bound) }
-          casted.first..casted.last
+          cast_query_range(raw) { |bound| cast_query_value(bound) }
         when :any_eq
           raise ArgumentError, ":any_eq expects a single array element" if raw.is_a?(Array)
 
@@ -237,6 +229,19 @@ module TypedEAV
       end
 
       private
+
+      # Arrays denote inclusive bounds; Ruby ranges retain their end exclusion.
+      # The caller supplies the endpoint caster (Currency compares amounts).
+      def cast_query_range(raw)
+        bounds = if raw.is_a?(Range)
+                   [raw.begin, raw.end]
+                 elsif raw.is_a?(Array) && raw.length == 2
+                   raw
+                 end
+        raise ArgumentError, ":between expects a Range or two-element Array" unless bounds
+
+        Range.new(yield(bounds.first), yield(bounds.last), raw.is_a?(Range) && raw.exclude_end?)
+      end
 
       def cast_query_value(raw)
         casted, invalid = cast(raw)

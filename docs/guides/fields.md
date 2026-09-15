@@ -59,6 +59,10 @@ TypedEAV::Field::Text.create!(
 
 ## Custom Field Types
 
+For domain objects with unit-aware comparisons, see the runnable
+[measurement field recipe](measurement-fields.md). It shares one caster across
+writes, defaults, and query endpoints while storing a native decimal.
+
 Override `cast(raw)` to return a `[casted_value, invalid?]` tuple.
 `invalid?` tells `Value#validate_value` whether to surface `:invalid`
 (vs `:blank`) when raw input can't be coerced. For types that never

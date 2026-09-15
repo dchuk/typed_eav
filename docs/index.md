@@ -21,6 +21,7 @@ per tenant, validate input, and query values through Active Record relations.
 | Task | Guide |
 |---|---|
 | Choose field types and create custom types | [Fields and validation](guides/fields.md) |
+| Store and query custom measurement objects | [Measurement fields](guides/measurement-fields.md) |
 | Build forms, manage fields, and inspect pending changes | [Reading, writing, and forms](guides/usage.md) |
 | Configure tenants and inspect effective definitions | [Scoping and partitions](guides/scoping.md) |
 | Search and summarize custom values | [Queries](guides/queries.md) |
