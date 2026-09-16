@@ -182,7 +182,8 @@ The fast path still casts and runs domain, entity, partition, and validation
 callbacks before its single upsert against the exact entity/field conflict
 target; it omits host saves/host callbacks, Value persistence callbacks,
 delete shorthand, and versioning. It requires one shared connection pool and
-returns validation errors before SQL. `:all` is one unit; `:chunks` commits
+raises `ArgumentError` for invalid values before issuing the upsert. `:all` is
+one unit; `:chunks` commits
 completed chunks before a later failure. Semantic writes retain host saves,
 per-record savepoint/error isolation, and one outer `:all` transaction.
 

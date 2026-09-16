@@ -55,13 +55,26 @@ module TypedEAV
     end
 
     def to_relation
-      filters = normalize_filters(@raw_filters)
-      defs    = lookup_definitions
+      raw_filters = normalize_filters(@raw_filters)
+      defs = lookup_definitions
+      return model.all if raw_filters.empty?
+
+      filters = raw_filters.map { |filter| parse_filter(filter) }
+      requested_names = filters.pluck(:name).uniq
+      projected_defs = defs.where(name: requested_names)
 
       if all_scopes?
-        apply_multimap_filters(filters, TypedEAV::Partition.definitions_multimap_by_name(defs))
+        apply_multimap_filters(
+          filters,
+          TypedEAV::Partition.definitions_multimap_by_name(projected_defs),
+          defs,
+        )
       else
-        apply_single_scope_filters(filters, TypedEAV::Partition.definitions_by_name(defs))
+        apply_single_scope_filters(
+          filters,
+          TypedEAV::Partition.definitions_by_name(projected_defs),
+          defs,
+        )
       end
     end
 
@@ -118,10 +131,11 @@ module TypedEAV
 
     # ── Filter dispatch ────────────────────────────────────────────────
 
-    def apply_single_scope_filters(filters, fields_by_name)
-      filters.inject(model.all) do |query, filter|
-        spec  = parse_filter(filter)
-        field = fields_by_name[spec[:name]] || raise_unknown_field(spec[:name], fields_by_name.keys)
+    def apply_single_scope_filters(filters, fields_by_name, all_definitions)
+      filters.inject(model.all) do |query, spec|
+        spec[:operator] = spec[:operator].to_sym
+        field = fields_by_name[spec[:name]]
+        raise_unknown_field(spec[:name], available_field_names(all_definitions)) unless field
 
         if invert_is_null?(spec[:operator])
           # Reading A: "no non-NULL value." Set-complement against the
@@ -136,11 +150,11 @@ module TypedEAV
       end
     end
 
-    def apply_multimap_filters(filters, fields_multimap)
-      filters.inject(model.all) do |query, filter|
-        spec    = parse_filter(filter)
-        fields  = fields_multimap[spec[:name]]
-        raise_unknown_field(spec[:name], fields_multimap.keys) unless fields&.any?
+    def apply_multimap_filters(filters, fields_multimap, all_definitions)
+      filters.inject(model.all) do |query, spec|
+        spec[:operator] = spec[:operator].to_sym
+        fields = fields_multimap[spec[:name]]
+        raise_unknown_field(spec[:name], available_field_names(all_definitions, all_scopes: true)) unless fields&.any?
 
         if invert_is_null?(spec[:operator])
           # Reading A across all matching field defs: a host matches iff NO
@@ -188,11 +202,19 @@ module TypedEAV
       distinct ? ids.distinct : ids
     end
 
+    def available_field_names(definitions, all_scopes: false)
+      if all_scopes
+        TypedEAV::Partition.definitions_multimap_by_name(definitions).keys
+      else
+        TypedEAV::Partition.definitions_by_name(definitions).keys
+      end
+    end
+
     def parse_filter(filter)
       h = filter.to_h.with_indifferent_access
       {
         name: (h[:n] || h[:name]).to_s,
-        operator: (h[:op] || h[:operator] || :eq).to_sym,
+        operator: h[:op] || h[:operator] || :eq,
         value: h.key?(:v) ? h[:v] : h[:value],
       }
     end

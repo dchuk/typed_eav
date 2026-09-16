@@ -8,17 +8,14 @@ module Comparison
   # Diagnostic only: CPU sampling and SQL notifications are never enabled in
   # the comparison runner. Fixtures, cleanup, and logical checks are shared.
   class ProfileRunner < Runner
-    CASES = %w[read_page read_page_selected create update_multi batch_update].freeze
+    CASES = %w[read_one read_one_all read_page read_page_selected filter_integer_eq filter_combined3 create update_multi batch_update].freeze
 
     def run_workloads!
       @result["benchmark"] = "typed_eav_operation_profile"
       @result["profiler"] = { "name" => "stackprof", "version" => StackProf::VERSION, "mode" => "cpu", "interval_us" => 1000 }
       @result["profiles"] = {}
       adapter = @adapters.fetch("typed_eav")
-      specs = workload_specs.select { |spec| CASES.include?(spec[:name]) }
-      specs += specs.select { |spec| %w[create update_multi batch_update].include?(spec[:name]) }.map do |spec|
-        spec.merge(name: "#{spec[:name]}_public_alternative", alternative: true)
-      end
+      specs = profile_specs
       specs.each do |spec|
         warn "Profiling #{spec[:name]}"
         reset_for_write!(adapter, spec)
@@ -35,7 +32,7 @@ module Comparison
           args, value = dispatch.call(index + 1)
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
           after = GC.stat
-          verify_observation!(adapter, method, args, value)
+          verify_profile_observation!(adapter, spec, args, value)
           { "elapsed_ms" => elapsed * 1000, "allocated_objects" => after[:total_allocated_objects] - before[:total_allocated_objects] }
         end
 
@@ -67,7 +64,7 @@ module Comparison
           ActiveSupport::Notifications.unsubscribe(sql_token)
           ActiveSupport::Notifications.unsubscribe(model_token)
         end
-        verify_observation!(adapter, method, *final)
+        verify_profile_observation!(adapter, spec, *final)
         basename = options.fetch(:output).sub(/\.json\z/, "")
         FileUtils.mkdir_p(File.dirname(basename))
         dump = "#{basename}-#{spec[:name]}.dump"
@@ -76,6 +73,8 @@ module Comparison
           frame.slice(:name, :file, :line, :samples, :total_samples)
         end
         @result["profiles"][spec[:name]] = {
+          "api" => spec[:api] || (spec[:alternative] ? "public_alternative" : "comparison_adapter"),
+          "semantics" => spec[:api] == :upsert ? "validated rows; no host saves, persistence callbacks, or versioning" : "normal API semantics",
           "uninstrumented" => plain,
           "profiled_calls" => calls, "profiled_wall_ms" => wall_ms,
           "cpu_samples" => profile[:samples], "missed_samples" => profile[:missed_samples],
@@ -90,7 +89,49 @@ module Comparison
 
     def collect_diagnostics!; end # The profile pass already records SQL.
 
+    def profile_specs
+      specs = workload_specs.select { |spec| CASES.include?(spec[:name]) }
+      reads, writes = specs.partition { |spec| !spec[:write] }
+      one = reads.find { |spec| spec[:name] == "read_one" }
+      all = reads.find { |spec| spec[:name] == "read_one_all" }
+      instance_reads = [all.merge(name: "read_hash_instance", api: :hash)]
+      field = @fixtures.field(one[:arguments].fetch(:fields).first)
+      %i[value null missing].each do |state|
+        id = (1..@fixtures.entity_count).find { |number| @fixtures.state_for(number, field.index) == state }
+        next unless id
+
+        instance_reads << one.merge(name: "read_value_instance_#{state}", api: :value,
+                                    arguments: one[:arguments].merge(id: id))
+      end
+      alternatives = writes.map { |spec| spec.merge(name: "#{spec[:name]}_public_alternative", alternative: true) }
+      upsert = writes.find { |spec| spec[:name] == "batch_update" }
+                     .merge(name: "batch_upsert_reduced_semantics", api: :upsert)
+      reads + instance_reads + writes + alternatives + [upsert]
+    end
+
+    def verify_profile_observation!(adapter, spec, args, value)
+      if spec[:api] == :value
+        name = args.fetch(:fields).first
+        verify_equal!(value, @fixtures.values_for(args.fetch(:id))[name], "instance value #{name}")
+      else
+        verify_observation!(adapter, spec[:method], args, value)
+      end
+    end
+
     def profile_invoke(adapter, spec, args)
+      case spec[:api]
+      when :hash
+        record = Entity.find(args.fetch(:id))
+        return adapter.send(:output, record.id, record.typed_eav_hash)
+      when :value
+        return Entity.find(args.fetch(:id)).typed_eav_value(args.fetch(:fields).first)
+      when :upsert
+        hosts = Entity.where(id: args.fetch(:ids)).to_a
+        written = Entity.bulk_upsert_typed_eav_values(hosts, args.fetch(:attrs), acknowledge_reduced_semantics: true)
+        raise "bulk upsert row count mismatch" unless written == hosts.length * args.fetch(:attrs).length
+
+        return hosts.length # The common verifier checks every persisted record.
+      end
       return invoke(adapter, spec[:method], args) unless spec[:alternative]
 
       values = args.fetch(:attrs)
@@ -134,6 +175,6 @@ if $PROGRAM_NAME == __FILE__
     sql_calls = profile["sql"].values.sum { |row| row["calls"] }.fdiv(profile["profiled_calls"])
     lines << "| #{name} | #{format('%.3f', median.call('elapsed_ms'))} | #{median.call('allocated_objects')} | #{format('%.1f', sql_calls)} |"
   end
-  lines += ["", "SQL counts include transaction statements; cached events are separate in JSON. Inclusive CPU frames overlap and must not be summed. Public alternatives preserve normal saves and callbacks; equivalence here covers the fixture workload, not every gem feature.", ""]
+  lines += ["", "SQL counts include transaction statements; cached events are separate in JSON. Inclusive CPU frames overlap and must not be summed. Public alternatives preserve normal saves and callbacks. The separately labeled bulk upsert prevalidates values but omits host saves, persistence callbacks, and versioning; its results must not be substituted for semantic-write timings. Instance-value cases cover present, explicit NULL, and missing values. Equivalence here covers the fixture workload, not every gem feature.", ""]
   File.write(opts[:output].sub(/\.json\z/, "") + ".md", lines.join("\n"))
 end

@@ -10,6 +10,12 @@ module TypedEAV
   module Partition
     autoload :DefinitionBatch, "typed_eav/partition/definition_batch"
 
+    GLOBAL_RANK = [0, 0].freeze
+    ORPHAN_RANK = [0, 1].freeze
+    SCOPE_ONLY_RANK = [1, 0].freeze
+    FULL_RANK = [1, 1].freeze
+    private_constant :GLOBAL_RANK, :ORPHAN_RANK, :SCOPE_ONLY_RANK, :FULL_RANK
+
     # Frozen orphan-parent ArgumentError message. Kept as a module constant
     # so both `visible_fields` and `visible_sections` raise the same string
     # without re-allocating per call. The string is the wire-stable BC error
@@ -72,7 +78,13 @@ module TypedEAV
       # precedence is a partition concept.
       def definitions_by_name(defs)
         defs.to_a
-            .sort_by { |d| [d.scope.nil? ? 0 : 1, d.parent_scope.nil? ? 0 : 1] }
+            .sort_by do |d|
+              if d.scope.nil?
+                d.parent_scope.nil? ? GLOBAL_RANK : ORPHAN_RANK
+              else
+                d.parent_scope.nil? ? SCOPE_ONLY_RANK : FULL_RANK
+              end
+            end
             .index_by(&:name)
       end
 

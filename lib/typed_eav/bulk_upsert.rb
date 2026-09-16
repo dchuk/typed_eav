@@ -36,22 +36,24 @@ module TypedEAV
 
       # rubocop:disable Metrics/AbcSize, Metrics/MethodLength -- tuple grouping, validation, and row construction are one durability unit.
       def write_unit(host_class, records, values_by_field_name)
+        entity_type = host_class.polymorphic_name
         tuples = records.map { |record| [record.typed_eav_scope, record.typed_eav_parent_scope] }.uniq
         # Resolve every exact tuple in this transaction unit with one query.
         # The shared resolver preserves global/scope/full-tuple precedence per
         # tuple and never observes EntityQuery's administrative ALL_SCOPES
         # bypass, so tenants remain isolated inside an unscoped block.
         fields_by_tuple = TypedEAV::Partition::DefinitionBatch.resolve(
-          entity_type: host_class.polymorphic_name,
+          entity_type: entity_type,
           tuples: tuples,
+          names: values_by_field_name.keys,
         )
         rows = records.flat_map do |record|
           fields = fields_by_tuple.fetch([record.typed_eav_scope, record.typed_eav_parent_scope])
           values_by_field_name.filter_map do |name, raw|
-            field = fields[name.to_s]
+            field = fields[name]
             raise ArgumentError, "bulk_upsert field is not visible for #{record.class.name}: #{name}" unless field
 
-            build_row(host_class, record, field, raw)
+            build_row(entity_type, record, field, raw)
           end
         end
         return 0 if rows.empty?
@@ -70,16 +72,18 @@ module TypedEAV
       end
       # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
-      def build_row(host_class, record, field, raw)
+      def build_row(entity_type, record, field, raw)
         value = TypedEAV::Value.new(entity: record, field: field)
         value.value = raw
         value.valid?(:bulk_upsert)
-        errors = value.errors.to_hash
-        raise ArgumentError, "bulk_upsert validation failed for #{field.name}: #{errors.inspect}" if errors.any?
+        unless value.errors.empty?
+          errors = value.errors.to_hash
+          raise ArgumentError, "bulk_upsert validation failed for #{field.name}: #{errors.inspect}"
+        end
 
         now = Time.current
         row = {
-          entity_type: host_class.polymorphic_name,
+          entity_type: entity_type,
           entity_id: record.id,
           field_id: field.id,
           created_at: now,

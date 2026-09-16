@@ -151,8 +151,25 @@ The profiler also exercises existing public alternatives: one nested-attribute
 assignment instead of repeated setters, and preloading values before a semantic
 batch write. They retain ordinary saves and callbacks and run the same fixture
 checks, but are diagnostic experiments, not production changes or proof of
-equivalence for every gem feature. Do not run profiling concurrently with a
-comparison whose timings you intend to use.
+equivalence for every gem feature.
+
+It also profiles single-record `typed_eav_hash` and `typed_eav_value` calls
+on fresh host instances, including present, explicit-NULL, and missing values,
+plus single-field and combined filter queries. These cases exercise the instance
+APIs directly; the comparison adapter's read cases continue using `BulkRead`.
+The hash profile includes the same result normalization as comparison reads;
+the scalar profile checks the getter's native return value directly.
+
+`batch_upsert_reduced_semantics` separately measures the existing
+`bulk_upsert_typed_eav_values(..., acknowledge_reduced_semantics: true)` API.
+It checks the affected-row count and persisted values. The API casts and
+validates each value but omits host saves, persistence callbacks, and versioning.
+Keep this result separate from semantic-write timings; it is not an equivalent
+replacement when those behaviors are required. Upsert results are TypedEAV-only
+diagnostics, not a comparison against batched upserts in the other adapters.
+
+Do not run profiling concurrently with a comparison whose timings you intend
+to use.
 
 ## Methodology references
 

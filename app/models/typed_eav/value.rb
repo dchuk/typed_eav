@@ -111,7 +111,7 @@ module TypedEAV
         else
           @pending_value = UNSET_VALUE
         end
-      elsif field
+      elsif (cast_field = field)
         # Cast through the field type, then dispatch the write to the field's
         # `write_value(self, casted)`. For single-cell types, write_value's
         # default writes `self[value_column] = casted` — behaviorally
@@ -121,7 +121,9 @@ module TypedEAV
         # Currency cast result (a Hash) would be written verbatim to
         # decimal_value, raising TypeMismatch at save time.
         # Rails will further cast each column on save via its column type.
-        casted, invalid = field.cast(val)
+        # Keep the post-cast lookup live: a custom cast may replace the
+        # association before write_value dispatches.
+        casted, invalid = cast_field.cast(val)
         field.write_value(self, casted)
         @cast_was_invalid = invalid
       else

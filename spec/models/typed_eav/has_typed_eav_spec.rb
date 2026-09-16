@@ -295,14 +295,14 @@ RSpec.describe TypedEAV::HasTypedEAV, type: :model do
       expect(contact.typed_eav_hash).to eq({ "age" => 30, "bio" => "Hello" })
     end
 
-    it "batch-loads fields when typed values are unloaded" do
+    it "reuses resolved fields when typed values are unloaded" do
       unloaded = contact.reload
 
       queries = field_selects do
         expect(unloaded.typed_eav_hash).to eq({ "age" => 30, "bio" => "Hello" })
       end
 
-      expect(queries.size).to eq(2)
+      expect(queries.size).to eq(1)
     end
 
     it "batch-loads fields when only typed values were preloaded" do

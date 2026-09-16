@@ -203,21 +203,29 @@ module TypedEAV
     # in one narrow lookup. A missing lookup result is assigned as a loaded nil
     # target, so orphan rows remain safely skippable without an N+1 query.
     def hydrate_value_fields(rows, fields_by_id)
-      unresolved_ids = rows.filter_map do |value|
-        field_id = value.field_id
-        field_id if field_id && !fields_by_id.key?(field_id)
-      end
-      unresolved_ids.uniq!
-      fallback_fields_by_id = if unresolved_ids.empty?
-                                nil
-                              else
-                                TypedEAV::Field::Base.where(id: unresolved_ids).to_a.index_by(&:id)
-                              end
-
+      unresolved_values = nil
+      unresolved_ids = nil
       rows.each do |value|
-        field = fields_by_id[value.field_id]
-        field ||= fallback_fields_by_id[value.field_id] if fallback_fields_by_id
-        value.association(:field).target = field
+        field_id = value.field_id
+        field = fields_by_id[field_id]
+        if field
+          value.association(:field).target = field
+        elsif field_id
+          unresolved_values ||= []
+          unresolved_ids ||= []
+          unresolved_values << value
+          unresolved_ids << field_id
+        else
+          value.association(:field).target = nil
+        end
+      end
+
+      return unless unresolved_values
+
+      unresolved_ids.uniq!
+      fallback_fields_by_id = TypedEAV::Field::Base.where(id: unresolved_ids).to_a.index_by(&:id)
+      unresolved_values.each do |value|
+        value.association(:field).target = fallback_fields_by_id[value.field_id]
       end
     end
 

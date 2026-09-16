@@ -99,12 +99,25 @@ module TypedEAV
       # row attached to a shadowed global field would surface here even
       # though writes route through the scoped winner.
       def typed_eav_value(name)
-        winning    = typed_eav_defs_by_name[name.to_s]
-        # Skip orphans (`v.field` nil — definition deleted out from under
-        # the value via raw SQL or a missing FK cascade) so a stray row
-        # can't crash the read path with NoMethodError.
-        candidates = loaded_typed_values_with_fields.select { |v| v.field && v.field.name == name.to_s }
-        select_winning_value(candidates, winning)&.value
+        field_name = name.to_s
+        winning = typed_eav_field_by_name(field_name)
+
+        # A persisted record with an unloaded, empty association cannot have
+        # an in-memory row that needs to participate in the read. When a
+        # winner exists, the winner field_id is therefore a safe narrow
+        # lookup: shadowed rows must not be fallback candidates, and a
+        # missing winner row must return nil. Keep all other association
+        # states on the existing full read path so loaded targets, new
+        # records, and no-winner stale-row fallback retain their semantics.
+        if single_typed_value_fast_path?(winning)
+          value = typed_values.where(field_id: winning.id).first
+          reuse_resolved_field(value, winning) if value
+          return matching_typed_value(value, field_name, winning)&.value
+        end
+
+        fields_by_id = winning ? { winning.id => winning } : {}
+        values = loaded_typed_values_with_fields(fields_by_id: fields_by_id)
+        matching_typed_value(values, field_name, winning)&.value
       end
 
       # Set a specific field's value by name
@@ -130,14 +143,16 @@ module TypedEAV
       # row tied to a shadowed global field could surface here even though
       # writes route through the scoped winner.
       def typed_eav_hash
-        winning_ids_by_name = typed_eav_defs_by_name.transform_values(&:id)
+        winning_fields_by_name = typed_eav_defs_by_name
+        fields_by_id = index_fields_by_id(winning_fields_by_name)
 
-        loaded_typed_values_with_fields.each_with_object({}) do |tv, hash|
+        loaded_typed_values_with_fields(fields_by_id: fields_by_id).each_with_object({}) do |tv, hash|
           # Skip orphans (`tv.field` nil — definition deleted out from under
           # the value) so the hash isn't crashy when stale rows linger.
-          next unless tv.field
+          field = tv.field
+          next unless field
 
-          assign_hash_value(hash, tv, winning_ids_by_name)
+          assign_hash_value(hash, tv, field, winning_fields_by_name)
         end
       end
 
@@ -168,30 +183,44 @@ module TypedEAV
         typed_values.filter_map { |tv| tv.field_id || tv.field&.id }
       end
 
-      # Selects the candidate value for `typed_eav_value`. When a definition
-      # wins for the current partition, only a row attached to that field_id
-      # may surface. Retained rows from a host's former partition must not be
-      # used as a fallback when the current winner has no value yet.
-      def select_winning_value(candidates, winning)
-        return candidates.first unless winning
-
-        candidates.detect { |v| (v.field_id || v.field&.id) == winning.id }
-      end
-
       # Hash-builder helper for `typed_eav_hash`. When a winner is registered
       # for the name, only its row may surface (scoped-beats-global). When
       # no winner is registered (definition deleted while values remain),
       # fall back to first-wins so the hash isn't lossy.
-      def assign_hash_value(hash, value_row, winning_ids_by_name)
-        name = value_row.field.name
-        winning_id = winning_ids_by_name[name]
-        effective_id = value_row.field_id || value_row.field&.id
+      def assign_hash_value(hash, value_row, field, winning_fields_by_name)
+        name = field.name
+        winning_field = winning_fields_by_name[name]
+        effective_id = value_row.field_id || field.id
 
-        if winning_id
-          hash[name] = value_row.value if effective_id == winning_id
+        if winning_field
+          hash[name] = value_row.value if effective_id == winning_field.id
         else
           hash[name] = value_row.value unless hash.key?(name)
         end
+      end
+
+      def matching_typed_value(values, field_name, winning)
+        unless values.is_a?(Array)
+          return values if typed_value_matches?(values, field_name, winning)
+
+          return nil
+        end
+
+        values.each do |value|
+          return value if typed_value_matches?(value, field_name, winning)
+        end
+
+        nil
+      end
+
+      def typed_value_matches?(value, field_name, winning)
+        return false unless value
+
+        field = value.field
+        return false unless field && field.name == field_name
+        return false if winning && (value.field_id || field.id) != winning.id
+
+        true
       end
 
       # Normalize the input to `typed_eav_attributes=` into an Array of
@@ -259,17 +288,53 @@ module TypedEAV
       # associations. Callers on list pages should preload with
       # `includes(typed_values: :field)`; this method keeps the happy path
       # fast without forcing that contract.
-      def loaded_typed_values_with_fields
-        if typed_values.loaded?
-          values = typed_values.to_a
-          missing_fields = values.reject { |value| value.association(:field).loaded? }
-          if missing_fields.any?
-            ActiveRecord::Associations::Preloader.new(records: missing_fields, associations: :field).call
+      def loaded_typed_values_with_fields(fields_by_id: nil)
+        values = if typed_values.loaded?
+                   typed_values.to_a
+                 else
+                   # The proxy memoizes its relation; clone it for a fresh read.
+                   typed_values.scope.spawn.to_a
+                 end
+
+        hydrate_typed_value_fields(values, fields_by_id) if fields_by_id
+        values
+      end
+
+      # Definition lookup already instantiated the visible Field objects.
+      # Reuse those objects for matching Value belongs_to associations, while
+      # retaining the old one-query fallback for stale or out-of-partition
+      # field ids. Never replace a loaded target: callers may have deliberately
+      # loaded a dirty or replacement Field object.
+      def hydrate_typed_value_fields(values, fields_by_id)
+        unresolved = []
+
+        values.each do |value|
+          association = value.association(:field)
+          next if association.loaded?
+
+          field = fields_by_id[value.field_id]
+          if field
+            association.target = field
+          elsif value.field_id
+            unresolved << value
+          else
+            association.target = nil
           end
-          values
-        else
-          typed_values.includes(:field).to_a
         end
+
+        return if unresolved.empty?
+
+        ActiveRecord::Associations::Preloader.new(records: unresolved, associations: :field).call
+      end
+
+      def index_fields_by_id(fields_by_name)
+        fields_by_name.each_value.with_object({}) do |field, fields_by_id|
+          fields_by_id[field.id] = field
+        end
+      end
+
+      def single_typed_value_fast_path?(winning)
+        winning && persisted? && !typed_values.loaded? && typed_values.target.empty?
       end
 
       # Reuse the definition already hydrated by `typed_eav_defs_by_name`
