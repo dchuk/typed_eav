@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Re-register `TypedEAV::Value`'s Active Storage `:attachment` association
+  across Rails code reloads via `config.to_prepare` and per-class attachment
+  reflection checks, preserving lazy Active Storage soft-detection and
+  idempotency.
 - Preserve exclusive upper bounds in `:between` queries, including beginless
   ranges and Currency amount comparisons. Two-element arrays remain inclusive.
 - Keep documentation pages within the mobile viewport when they contain wide

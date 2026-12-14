@@ -10,8 +10,8 @@ module TypedEAV
     # ## Image vs File
     #
     # Both classes share the same shared `:attachment` has_one_attached
-    # association on TypedEAV::Value (declared once in engine.rb's
-    # config.after_initialize block; see RESEARCH §Risk 3 for the rationale
+    # association on TypedEAV::Value (declared via engine.rb's
+    # config.to_prepare block; see RESEARCH §Risk 3 for the rationale
     # against per-class associations). The semantic distinction at runtime
     # is `value.field.is_a?(TypedEAV::Field::Image)` vs `is_a?(File)`. The
     # blob's content_type is the source of truth for image-vs-other-file.

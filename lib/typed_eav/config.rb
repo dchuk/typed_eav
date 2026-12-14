@@ -221,7 +221,7 @@ module TypedEAV
       # earlier hooks' snapshots / context with attachment-derived state.
       #
       # Active Storage soft-detect (Gating Decision 1, Phase 05): when
-      # Active Storage is not loaded at engine boot, the after_commit
+      # Active Storage is not loaded, the after_commit
       # dispatcher on TypedEAV::Value short-circuits via the
       # `defined?(::ActiveStorage::Blob)` guard — this accessor exists
       # regardless (set/get is a no-op if no dispatcher fires). Mirrors

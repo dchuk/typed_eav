@@ -18,7 +18,7 @@ module Dummy
     # under tmp/storage so test runs don't pollute the repo storage/
     # directory). Active Storage itself is loaded via `require "rails/all"`
     # above; the gem's runtime soft-detect lives in lib/typed_eav/engine.rb
-    # (config.after_initialize block) — when AS is absent, the dummy-app
+    # (config.to_prepare block) — when AS is absent, the dummy-app
     # path is not exercised. The integration specs run against the loaded
     # path; the unloaded path is covered by a testable seam in
     # active_storage_soft_detect_spec.rb.

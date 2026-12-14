@@ -6,7 +6,7 @@ module TypedEAV
     # attached blob's `signed_id` (a String) in `string_value`. The
     # actual `:attachment` has_one_attached association lives on
     # TypedEAV::Value (registered in lib/typed_eav/engine.rb's
-    # config.after_initialize block when ActiveStorage::Blob is defined).
+    # config.to_prepare block when ActiveStorage::Blob is defined).
     #
     # ## Phase 05 Gating Decision 1: lazy soft-detect
     #

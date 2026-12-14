@@ -88,39 +88,46 @@ module TypedEAV
     # Value row (Text, Integer, etc.), even when no attachment is in
     # play. RESEARCH §Risk 3 documents this rationale.
     #
-    # This second after_initialize block is independent of transactional
-    # versioning; it only handles Active Storage association setup.
+    # This `to_prepare` hook is independent of transactional versioning; it
+    # only handles Active Storage association setup. Using `config.to_prepare`
+    # runs once at boot (in all environments, after Zeitwerk sets up autoloads
+    # and ActiveStorage::Engine mixes its macros into ActiveRecord::Base) and
+    # again on every code reload in development so a freshly autoloaded
+    # `TypedEAV::Value` class automatically regains `has_one_attached :attachment`.
     #
     # Why a one-line callable to a class method (testable seam): the
-    # active_storage_soft_detect_spec cannot reboot Rails inside RSpec
-    # to exercise both branches. By extracting the body into
-    # `Engine.register_attachment_associations!`, specs call the helper
-    # directly with whatever ::ActiveStorage state they need to test.
+    # active_storage_soft_detect_spec can exercise both branches in-process
+    # by calling `Engine.register_attachment_associations!` directly with
+    # whatever `::ActiveStorage` or `TypedEAV::Value` state it needs to test.
     # Pattern matches `Versioning.register_if_enabled`.
-    config.after_initialize do
+    config.to_prepare do
       TypedEAV::Engine.register_attachment_associations!
     end
 
-    # Conditionally register the :attachment has_one_attached association
-    # on TypedEAV::Value. Idempotent — safe to call multiple times. The
-    # idempotency guard (`@attachment_registered`) prevents double-
-    # registration when specs invoke the seam in addition to the engine
-    # boot path. Without the guard, AR's has_one_attached macro would
-    # redefine the association methods (technically harmless but
-    # generates RuntimeError noise on duplicate declaration in newer AS
-    # versions).
+    # Conditionally register the `:attachment` `has_one_attached` association
+    # on `TypedEAV::Value`. Idempotent per loaded `TypedEAV::Value` class —
+    # safe to call multiple times and across Rails code reloads.
     #
-    # Returns truthy on first successful registration, falsy when AS is
-    # unloaded or the association is already registered. The return is
-    # not part of the public contract — specs that care about the
-    # registration outcome inspect TypedEAV::Value.reflect_on_attachment
-    # directly.
+    # Instead of latching an engine-level ivar (which goes stale when Zeitwerk
+    # unloads and reloads `TypedEAV::Value` while `TypedEAV::Engine` stays in
+    # memory), this inspects `TypedEAV::Value.reflect_on_attachment(:attachment)`
+    # directly. A freshly reloaded `TypedEAV::Value` class has no reflection
+    # yet and receives `has_one_attached :attachment`; repeated calls against
+    # the same class short-circuit without duplicating associations or
+    # Active Storage callbacks.
+    #
+    # Returns `true` when registration runs, `false` when Active Storage is
+    # unloaded, Active Storage's Active Record macros are not available on
+    # `TypedEAV::Value`, or `:attachment` is already registered on the current
+    # `TypedEAV::Value` class.
     def self.register_attachment_associations!
       return false unless defined?(::ActiveStorage::Blob)
-      return false if @attachment_registered
+      return false unless TypedEAV::Value.respond_to?(:has_one_attached) &&
+                          TypedEAV::Value.respond_to?(:reflect_on_attachment)
+      return false if TypedEAV::Value.reflect_on_attachment(:attachment)
 
       TypedEAV::Value.has_one_attached :attachment
-      @attachment_registered = true
+      true
     end
   end
 end

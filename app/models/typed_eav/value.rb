@@ -624,8 +624,8 @@ module TypedEAV
     #      `:attachment` association doesn't exist when AS is unloaded).
     #   2. field is non-nil AND is a Field::Image (NOT Field::File —
     #      File-attached has no parallel hook by ROADMAP design).
-    #   3. self responds to :attachment (engine boot registered the
-    #      has_one_attached macro on TypedEAV::Value).
+    #   3. self responds to :attachment (the engine's config.to_prepare hook
+    #      registered the has_one_attached macro on TypedEAV::Value).
     #   4. attachment.attached? — there's an actual blob to pass.
     #   5. string_value (the signed_id storage column) just changed in
     #      the committed save — filters out unrelated updates that

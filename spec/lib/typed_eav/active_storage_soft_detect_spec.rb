@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "json"
+require "open3"
+require "rbconfig"
 require "spec_helper"
 
 # Phase 5 plan 03 Gating Decision 1: lazy soft-detect.
@@ -13,7 +16,7 @@ require "spec_helper"
 # This file covers BOTH branches of the soft-detect:
 #   1. Loaded path: the dummy app loads Active Storage via
 #      `require "rails/all"` (spec/dummy/config/environment.rb), so the
-#      engine's after_initialize block ran register_attachment_associations!
+#      engine's to_prepare block ran register_attachment_associations!
 #      and TypedEAV::Value#attachment is registered. Field::Image#cast
 #      and Field::File#cast accept signed_id strings without raising.
 #   2. Unloaded path: simulated via RSpec's `hide_const` (genuine
@@ -110,9 +113,9 @@ RSpec.describe TypedEAV::Engine, "Active Storage soft-detect (Phase 5 plan 03)" 
   describe ".register_attachment_associations! (testable seam)" do
     it "is idempotent — second call returns false (already registered)" do
       # First boot already ran the seam; calling again should short-
-      # circuit on the @attachment_registered guard. The return value
-      # is `false` whether the early-out reason is "AS unloaded" or
-      # "already registered" — the contract is "safe to call multiple
+      # circuit on TypedEAV::Value.reflect_on_attachment(:attachment). The
+      # return value is `false` whether the early-out reason is "AS unloaded"
+      # or "already registered" — the contract is "safe to call multiple
       # times, no observable side effects after the first success."
       result = described_class.register_attachment_associations!
       expect(result).to be(false)
@@ -122,6 +125,174 @@ RSpec.describe TypedEAV::Engine, "Active Storage soft-detect (Phase 5 plan 03)" 
       hide_const("ActiveStorage::Blob")
       result = described_class.register_attachment_associations!
       expect(result).to be(false)
+    end
+
+    it "re-registers :attachment on a fresh TypedEAV::Value class lacking the reflection" do
+      reloaded_value = Class.new(TypedEAV::ApplicationRecord) do
+        self.table_name = "typed_eav_values"
+      end
+      stub_const("TypedEAV::Value", reloaded_value)
+
+      expect(reloaded_value.reflect_on_attachment(:attachment)).to be_nil
+      expect(described_class.register_attachment_associations!).to be(true)
+      expect(reloaded_value.reflect_on_attachment(:attachment)&.macro).to eq(:has_one_attached)
+      expect(reloaded_value.reflect_on_association(:attachment_attachment)).not_to be_nil
+      expect(described_class.register_attachment_associations!).to be(false)
+    end
+
+    it "returns false without registering on a fresh Value class when ActiveStorage::Blob is undefined" do
+      reloaded_value = Class.new(TypedEAV::ApplicationRecord) do
+        self.table_name = "typed_eav_values"
+      end
+      stub_const("TypedEAV::Value", reloaded_value)
+      hide_const("ActiveStorage::Blob")
+
+      expect(described_class.register_attachment_associations!).to be(false)
+      expect(reloaded_value.reflect_on_attachment(:attachment)).to be_nil
+    end
+  end
+
+  describe "Rails code reload (subprocess)" do
+    def run_reload_probe(script)
+      output, status = Open3.capture2e(
+        { "RAILS_ENV" => "test" },
+        RbConfig.ruby,
+        "-rbundler/setup",
+        "-e",
+        script,
+        chdir: TypedEAV::Engine.root.to_s,
+      )
+      raise "Reload probe failed (#{status.exitstatus}):\n#{output}" unless status.success?
+
+      JSON.parse(output.lines.last)
+    end
+
+    let(:reload_with_active_storage_script) do
+      <<~RUBY
+        require "json"
+        require "rails/all"
+        require "typed_eav"
+
+        class ReloadProbeApp < Rails::Application
+          config.load_defaults Rails::VERSION::STRING.to_f
+          config.eager_load = false
+          config.enable_reloading = true
+          config.root = File.expand_path("spec/dummy", Dir.pwd)
+          config.active_storage.service = :test
+        end
+
+        ReloadProbeApp.initialize!
+
+        original_value = TypedEAV::Value
+        original_blob = ActiveStorage::Blob
+        boot_save_callbacks = original_value._save_callbacks.to_a.size
+        boot_commit_callbacks = original_value._commit_callbacks.to_a.size
+        boot_idempotent = TypedEAV::Engine.register_attachment_associations!
+
+        Rails.application.reloader.reload!
+
+        reloaded_value = TypedEAV::Value
+        reloaded_blob = ActiveStorage::Blob
+        reloaded_idempotent = TypedEAV::Engine.register_attachment_associations!
+        reloaded_instance = reloaded_value.new
+
+        Rails.application.reloader.reload!
+        reloaded_again = TypedEAV::Value
+
+        puts JSON.generate(
+          boot_attachment_macro: original_value.reflect_on_attachment(:attachment)&.macro&.to_s,
+          boot_idempotent: boot_idempotent,
+          value_reloaded: !reloaded_value.equal?(original_value),
+          blob_reloaded: !reloaded_blob.equal?(original_blob),
+          reloaded_attachment_macro: reloaded_value.reflect_on_attachment(:attachment)&.macro&.to_s,
+          reloaded_attachment_association: !reloaded_value.reflect_on_association(:attachment_attachment).nil?,
+          reloaded_blob_association: !reloaded_value.reflect_on_association(:attachment_blob).nil?,
+          reloaded_attachment_proxy: reloaded_instance.attachment.is_a?(ActiveStorage::Attached::One),
+          reloaded_attachment_unattached: !reloaded_instance.attachment.attached?,
+          reloaded_idempotent: reloaded_idempotent,
+          save_callbacks_stable: reloaded_value._save_callbacks.to_a.size == boot_save_callbacks,
+          commit_callbacks_stable: reloaded_value._commit_callbacks.to_a.size == boot_commit_callbacks,
+          second_reload_distinct: !reloaded_again.equal?(reloaded_value),
+          second_reload_macro: reloaded_again.reflect_on_attachment(:attachment)&.macro&.to_s,
+          second_reload_association: !reloaded_again.reflect_on_association(:attachment_attachment).nil?,
+          second_reload_callbacks_stable: reloaded_again._save_callbacks.to_a.size == boot_save_callbacks &&
+                                          reloaded_again._commit_callbacks.to_a.size == boot_commit_callbacks,
+        )
+      RUBY
+    end
+
+    let(:reload_without_active_storage_script) do
+      <<~RUBY
+        require "json"
+        require "active_record/railtie"
+        require "typed_eav"
+
+        class NoActiveStorageReloadApp < Rails::Application
+          config.load_defaults Rails::VERSION::STRING.to_f
+          config.eager_load = false
+          config.enable_reloading = true
+          config.root = File.expand_path("spec/dummy", Dir.pwd)
+        end
+
+        NoActiveStorageReloadApp.initialize!
+
+        original_value = TypedEAV::Value
+        boot_defined = !defined?(::ActiveStorage::Blob).nil?
+        boot_result = TypedEAV::Engine.register_attachment_associations!
+
+        Rails.application.reloader.reload!
+
+        reloaded_value = TypedEAV::Value
+        reloaded_defined = !defined?(::ActiveStorage::Blob).nil?
+        reloaded_result = TypedEAV::Engine.register_attachment_associations!
+
+        puts JSON.generate(
+          value_reloaded: !reloaded_value.equal?(original_value),
+          boot_blob_defined: boot_defined,
+          reloaded_blob_defined: reloaded_defined,
+          boot_result: boot_result,
+          reloaded_result: reloaded_result,
+          active_storage_loaded: $LOADED_FEATURES.any? { |path| path.include?("active_storage") },
+          responds_to_attachment: reloaded_value.new.respond_to?(:attachment),
+        )
+      RUBY
+    end
+
+    it "automatically re-registers :attachment on TypedEAV::Value across Rails.application.reloader.reload!" do
+      result = run_reload_probe(reload_with_active_storage_script)
+
+      expect(result).to eq(
+        "boot_attachment_macro" => "has_one_attached",
+        "boot_idempotent" => false,
+        "value_reloaded" => true,
+        "blob_reloaded" => true,
+        "reloaded_attachment_macro" => "has_one_attached",
+        "reloaded_attachment_association" => true,
+        "reloaded_blob_association" => true,
+        "reloaded_attachment_proxy" => true,
+        "reloaded_attachment_unattached" => true,
+        "reloaded_idempotent" => false,
+        "save_callbacks_stable" => true,
+        "commit_callbacks_stable" => true,
+        "second_reload_distinct" => true,
+        "second_reload_macro" => "has_one_attached",
+        "second_reload_association" => true,
+        "second_reload_callbacks_stable" => true,
+      )
+    end
+
+    it "stays a no-op across boot and reload when Active Storage is not loaded" do
+      result = run_reload_probe(reload_without_active_storage_script)
+
+      expect(result).to eq(
+        "value_reloaded" => true,
+        "boot_blob_defined" => false,
+        "reloaded_blob_defined" => false,
+        "boot_result" => false,
+        "reloaded_result" => false,
+        "active_storage_loaded" => false,
+        "responds_to_attachment" => false,
+      )
     end
   end
 end
