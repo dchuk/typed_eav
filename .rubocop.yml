@@ -24,6 +24,8 @@ AllCops:
     - "spec/dummy/log/**/*"
     - "spec/dummy/tmp/**/*"
     - "lib/generators/**/templates/**/*"
+    - "bench/comparison/**/*"
+    - "docs/vendor/**/*"
 
 # Rails plugin versions disagree about intentional stale suppression comments.
 Lint/RedundantCopDisableDirective:
