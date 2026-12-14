@@ -5,7 +5,7 @@
 ## Active Context
 
 **Work:** No active milestone
-**Last shipped:** 0.8.1 (2026-09-08) — reorganized documentation, public API/configuration references, sidebar navigation, and generated changelog. The earlier "Enhancement plan v1" milestone remains archived at `.vbw-planning/milestones/01-two-level-scope-partitioning-phase-1-pipeline-completions/SHIPPED.md`. `lib/typed_eav/version.rb` and `CHANGELOG.md` are the canonical release-status sources; `RELEASING.md` defines when publication is complete.
+**Last shipped:** 0.8.2 (2026-12-14) — reload-safe Active Storage attachment registration, read/filter/bulk performance improvements, exclusive range-bound fixes, and a tested Measurement field recipe. The earlier "Enhancement plan v1" milestone remains archived at `.vbw-planning/milestones/01-two-level-scope-partitioning-phase-1-pipeline-completions/SHIPPED.md`. `lib/typed_eav/version.rb` and `CHANGELOG.md` are the canonical release-status sources; `RELEASING.md` defines when publication is complete.
 **Next action:** Run /vbw:vibe to start a new milestone, or /vbw:status to review progress
 
 ## VBW Rules

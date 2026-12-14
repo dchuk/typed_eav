@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-14
+
+Patch release delivering reload-safe Active Storage attachment registration,
+read/filter/bulk performance optimizations, exclusive `:between` range boundary
+fixes, and a tested custom Measurement field recipe. No database migrations or
+breaking API changes are required.
+
 ### Added
 
 - A tested custom Measurement field recipe for unit-normalized writes, reads,
@@ -743,7 +750,8 @@ worked examples.
 
 Initial release.
 
-[Unreleased]: https://github.com/dchuk/typed_eav/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/dchuk/typed_eav/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/dchuk/typed_eav/releases/tag/v0.8.2
 [0.8.1]: https://github.com/dchuk/typed_eav/releases/tag/v0.8.1
 [0.8.0]: https://github.com/dchuk/typed_eav/releases/tag/v0.8.0
 [0.7.1]: https://github.com/dchuk/typed_eav/releases/tag/v0.7.1
